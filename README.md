@@ -52,6 +52,16 @@ repository, and create the Domain object in the admin.
 - `api/` — REST API, the user-bound API key model and its admin
 
 
+## Two-factor login
+
+Everyone can turn on a second login step with an authenticator app (TOTP) for
+themselves, under "Two-factor login" in the admin. API keys and short links are
+not affected. Who lost their phone asks a superuser, who deletes the
+authenticator under "TOTP devices" in the admin.
+
+`MFA_REQUIRED=1` makes it mandatory: users without an authenticator can do
+nothing in the admin or, with their session, in the API before they set one up.
+
 ## Tests
 
 ```

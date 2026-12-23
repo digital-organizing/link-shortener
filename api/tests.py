@@ -345,6 +345,14 @@ class LinkWriteTests(APITestBase):
         self.link.refresh_from_db()
         self.assertEqual(self.link.target, "https://example.org/")
 
+    def test_a_target_has_to_be_an_address(self):
+        response = self.client.patch(
+            f"/api/v1/links/{self.link.pk}/", {"target": "javascript:alert(1)"}
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(list(response.json()), ["target"])
+
     def test_views_are_read_only(self):
         self.client.patch(f"/api/v1/links/{self.link.pk}/", {"views": 999})
 

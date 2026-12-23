@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+from django.core.exceptions import ImproperlyConfigured
 from django.urls import reverse_lazy
 from django.utils.translation import gettext_lazy as _
 
@@ -27,10 +28,15 @@ def env_flag(name, default="0"):
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.environ.get("SECRET_KEY", "changeme")
+SECRET_KEY = os.environ.get("SECRET_KEY", "")
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = env_flag("DEBUG")
+
+if not SECRET_KEY:
+    if not DEBUG:
+        raise ImproperlyConfigured("Set SECRET_KEY, or DEBUG=1 for development.")
+    SECRET_KEY = "changeme"
 
 # A shortener answers on every domain it has a Domain object for, so the host
 # check has to stay permissive. Narrow it via ALLOWED_HOSTS if you can.
@@ -57,6 +63,8 @@ INSTALLED_APPS = [
     "django_filters",
     "drf_spectacular",
     "drf_spectacular_sidecar",
+    "django_otp",
+    "django_otp.plugins.otp_totp",
     "shortener",
     "api",
 ]
@@ -71,7 +79,9 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django_otp.middleware.OTPMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    "shortener.mfa.RequireMfaMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
@@ -222,6 +232,23 @@ if env_flag("USE_X_FORWARDED_PROTO"):
     # Set this when a reverse proxy (nginx, traefik) terminates TLS.
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
+# Two-factor login (shortener/mfa.py), optional per user unless required here.
+MFA_REQUIRED = env_flag("MFA_REQUIRED")
+OTP_TOTP_ISSUER = "Link shortener"
+# The admin shows neither the authenticators' keys nor their QR codes.
+OTP_ADMIN_HIDE_SENSITIVE_DATA = True
+
+# Errors with their traceback on the console, with DEBUG off too.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "root": {"handlers": ["console"], "level": "WARNING"},
+    # Without Django's own console handler, which writes everything twice with
+    # DEBUG on. ERROR, as otherwise every unknown short link is a line.
+    "loggers": {"django": {"handlers": [], "level": "INFO" if DEBUG else "ERROR"}},
+}
+
 
 # Link shortener
 # How long to wait when scraping a target URL for its open graph tags.
@@ -297,6 +324,11 @@ UNFOLD = {
             "950": "oklch(28.2% 0.091 267)",
         },
     },
+    "ACCOUNT": {
+        "navigation": [
+            {"title": _("Two-factor login"), "link": reverse_lazy("mfa_setup")},
+        ],
+    },
     "SIDEBAR": {
         "show_search": True,
         "show_all_applications": True,
@@ -326,6 +358,11 @@ UNFOLD = {
                 "title": _("Access"),
                 "separator": True,
                 "items": [
+                    {
+                        "title": _("Two-factor login"),
+                        "icon": "encrypted",
+                        "link": reverse_lazy("mfa_setup"),
+                    },
                     {
                         "title": _("Users"),
                         "icon": "person",
