@@ -1,0 +1,35 @@
+{% extends 'unfold/layouts/unauthenticated.html' %}
+{% load unfold %}
+{% comment %}
+Second step of the login for users with an authenticator (shortener/mfa.py).
+{% endcomment %}
+
+{% block title %}{{ title }} | {{ site_title }}{% endblock %}
+
+{% block content %}
+    {% include "unfold/helpers/unauthenticated_title.html" with title=site_title subtitle=title %}
+
+    {% if form.errors %}
+        <div class="flex flex-col gap-4 mb-8 *:mb-0">
+            {% include "unfold/helpers/messages/errornote.html" with errors=form.errors %}
+        </div>
+    {% endif %}
+
+    <p class="mb-4">Enter the 6-digit code from your authenticator app.</p>
+    <form method="post" id="mfa-form">
+        {% csrf_token %}
+
+        {% include "unfold/helpers/field.html" with field=form.code %}
+
+        <div class="flex flex-col gap-3 mt-6">
+            {% component "unfold/components/button.html" with submit=1 variant="primary" class="w-full" %}
+                Confirm
+            {% endcomponent %}
+
+            {% url 'admin:login' as login_url %}
+            {% component "unfold/components/button.html" with href=login_url variant="secondary" class="w-full" %}
+                Cancel
+            {% endcomponent %}
+        </div>
+    </form>
+{% endblock %}

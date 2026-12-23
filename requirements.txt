@@ -1,7 +1,7 @@
 # Core
-Django~=5.2.0
+Django~=5.2.20
 psycopg[binary]~=3.2
-Pillow~=11.0
+Pillow~=13.0
 
 # Link metadata scraping
 beautifulsoup4~=4.13
@@ -16,6 +16,10 @@ drf-spectacular-sidecar
 
 # Admin
 django-unfold~=0.106
+
+# Two-factor login
+django-otp~=1.8
+qrcode~=8.0
 
 # Static files without a web server in front
 whitenoise~=6.9

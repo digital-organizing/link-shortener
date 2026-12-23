@@ -2,20 +2,25 @@ from django import forms
 from django.contrib import admin
 from django.contrib.auth.admin import GroupAdmin, UserAdmin
 from django.contrib.auth.models import Group, User
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db.models import Q
 from django.http import HttpResponse
 from django.template.loader import render_to_string
 from django.urls import path, reverse
 from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_POST
+from django_otp.plugins.otp_totp.admin import TOTPDeviceAdmin as BaseTOTPDeviceAdmin
+from django_otp.plugins.otp_totp.models import TOTPDevice
 from unfold.admin import ModelAdmin, TabularInline
 from unfold.contrib.filters.admin import RangeDateFilter
 from unfold.forms import AdminPasswordChangeForm, UserChangeForm, UserCreationForm
 
+from api.permissions import domains_for, groups_for
 from shortener.metadata import fetch_url_params
 from shortener.models import Domain, Link, Share
 from shortener.share import build_share_urls
+from shortener.targets import is_script
 
 
 @admin.register(Domain)
@@ -59,8 +64,24 @@ class DomainAdmin(ModelAdmin):
         return request.user.is_superuser
 
 
+class OwnGroupsAdmin(ModelAdmin):
+    """Offers and accepts only the user's own domains and groups, like the API."""
+
+    def get_form(self, request, obj=None, **kwargs):
+        form = super().get_form(request, obj, **kwargs)
+        domains = domains_for(request.user)
+        if obj is not None:
+            # It may stay on the domain it already is on.
+            domains = Domain.objects.filter(Q(pk__in=domains) | Q(pk=obj.domain_id))
+        choices = {"domain": domains, "group": groups_for(request.user)}
+        for name, queryset in choices.items():
+            if name in form.base_fields:
+                form.base_fields[name].queryset = queryset
+        return form
+
+
 @admin.register(Link)
-class LinkAdmin(ModelAdmin):
+class LinkAdmin(OwnGroupsAdmin):
     list_display = [
         "slug",
         "short_link",
@@ -142,6 +163,8 @@ class LinkAdmin(ModelAdmin):
     def target_link(self, obj):
         target = obj.target
         label = target if len(target) <= 60 else target[:57] + "…"
+        if is_script(target):
+            return label
         return format_html(
             '<a href="{}" target="_blank" rel="noopener">{}</a>', target, label
         )
@@ -270,7 +293,7 @@ class ShareLinkInline(TabularInline):
 
 
 @admin.register(Share)
-class ShareAdmin(ModelAdmin):
+class ShareAdmin(OwnGroupsAdmin):
     list_display = ["__str__", "platforms", "domain", "created_at"]
     search_fields = ["text", "url", "links__slug"]
     date_hierarchy = "created_at"
@@ -402,10 +425,63 @@ class CustomGroupAdmin(GroupAdmin, ModelAdmin):
 
 
 class CustomUserAdmin(UserAdmin, ModelAdmin):
+    """Superusers do everything here. Whoever sets someone's rights or password
+    can act as that person, so other staff with the user permissions only add
+    plain accounts and edit or delete those that are not a superuser's."""
+
     # Unfold ships styled replacements for the auth forms.
     form = UserChangeForm
     add_form = UserCreationForm
     change_password_form = AdminPasswordChangeForm
+
+    def get_fieldsets(self, request, obj=None):
+        fieldsets = super().get_fieldsets(request, obj)
+        if obj is None or request.user.is_superuser:
+            return fieldsets
+        # Without the password and the link to change it.
+        return ((None, {"fields": ("username",)}), *fieldsets[1:])
+
+    def get_readonly_fields(self, request, obj=None):
+        fields = super().get_readonly_fields(request, obj)
+        if obj is None or request.user.is_superuser:
+            return fields
+        return (*fields, "is_staff", "is_superuser", "groups", "user_permissions")
+
+    def has_change_permission(self, request, obj=None):
+        return self._may_touch(request, obj) and super().has_change_permission(
+            request, obj
+        )
+
+    def has_delete_permission(self, request, obj=None):
+        return self._may_touch(request, obj) and super().has_delete_permission(
+            request, obj
+        )
+
+    def _may_touch(self, request, user):
+        return request.user.is_superuser or user is None or not user.is_superuser
+
+    def user_change_password(self, request, id, form_url=""):
+        # Everyone changes their own under "Change password" in the account menu.
+        if not request.user.is_superuser:
+            raise PermissionDenied
+        return super().user_change_password(request, id, form_url)
+
+
+class TOTPDeviceAdmin(BaseTOTPDeviceAdmin, ModelAdmin):
+    """Superusers remove a lost authenticator here. Users set theirs up themselves
+    (shortener/mfa.py)."""
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_view_permission(self, request, obj=None):
+        return request.user.is_active and request.user.is_superuser
+
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_active and request.user.is_superuser
 
 
 admin.site.unregister(Group)
@@ -413,6 +489,9 @@ admin.site.register(Group, CustomGroupAdmin)
 
 admin.site.unregister(User)
 admin.site.register(User, CustomUserAdmin)
+
+admin.site.unregister(TOTPDevice)
+admin.site.register(TOTPDevice, TOTPDeviceAdmin)
 
 admin.site.site_header = "Link shortener"
 admin.site.site_title = "Link shortener"

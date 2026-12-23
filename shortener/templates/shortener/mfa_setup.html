@@ -1,0 +1,51 @@
+{% extends "admin/base_site.html" %}
+{% load unfold %}
+{% comment %}
+Turn the own two-factor login on or off (shortener/mfa.py, setup_view).
+Context: active, required (MFA_REQUIRED), form (not when active and required),
+and for the setup qr_svg, secret.
+{% endcomment %}
+
+{% block content %}
+<div class="max-w-2xl">
+    {% component "unfold/components/card.html" with title=title %}
+        {% if active %}
+            <p class="mb-4">Two-factor login is on. After your password, the login also asks for the code from your authenticator app.</p>
+            <p class="mb-6 text-font-subtle-light dark:text-font-subtle-dark">Lost your phone? Ask digital/organizing: a superuser can remove the authenticator.</p>
+            {% if required %}
+            <p>It is required for all accounts and cannot be turned off.</p>
+            {% else %}
+            <form method="post" id="mfa-disable">
+                {% csrf_token %}
+                <p class="mb-4">To turn it off, enter the current code.</p>
+                {% include "unfold/helpers/field.html" with field=form.code %}
+                <div class="mt-4">
+                    {% component "unfold/components/button.html" with submit=1 variant="danger" %}Turn off{% endcomponent %}
+                </div>
+            </form>
+            {% endif %}
+        {% else %}
+            <p class="mb-4">
+                With two-factor login you need your password and a code from an authenticator app on your phone, for example Google Authenticator, Microsoft Authenticator, 1Password or Aegis.
+                {% if required %}It is required for all accounts: you can go on once it is set up.{% else %}It is optional.{% endif %}
+            </p>
+            <ol class="mb-6 ml-5 space-y-2" style="list-style: decimal">
+                <li>Add a new entry in the app and scan this QR code.</li>
+                <li>Enter the 6-digit code from the app below and confirm.</li>
+            </ol>
+            <div class="bg-white inline-block mb-4 p-3 rounded-default" style="width: 216px">{{ qr_svg|safe }}</div>
+            <p class="mb-6 text-font-subtle-light dark:text-font-subtle-dark">
+                Without a camera, type in this key by hand:
+                <code class="block font-mono mt-1 select-all text-font-important-light dark:text-font-important-dark">{{ secret }}</code>
+            </p>
+            <form method="post" id="mfa-setup">
+                {% csrf_token %}
+                {% include "unfold/helpers/field.html" with field=form.code %}
+                <div class="mt-4">
+                    {% component "unfold/components/button.html" with submit=1 variant="primary" %}Confirm and turn on{% endcomponent %}
+                </div>
+            </form>
+        {% endif %}
+    {% endcomponent %}
+</div>
+{% endblock %}

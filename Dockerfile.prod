@@ -49,7 +49,7 @@ RUN chown -R app:app $APP_HOME
 USER app
 
 # The static files are part of the image; WhiteNoise serves them.
-RUN python manage.py collectstatic --no-input
+RUN SECRET_KEY=only-for-this-step python manage.py collectstatic --no-input
 
 # run entrypoint.prod.sh
 ENTRYPOINT ["/home/app/web/entrypoint.prod.sh"]

@@ -11,6 +11,7 @@ from shortener.share import (
     build_share_url,
     needs_url,
 )
+from shortener.targets import validate_target
 
 
 class Domain(models.Model):
@@ -55,11 +56,14 @@ def get_free_slug(domain, prefix=""):
 
 class Link(models.Model):
     # Share URLs carry the whole percent-encoded message, hence the length.
-    target = models.CharField(verbose_name=_("target"), max_length=4000)
+    target = models.CharField(
+        verbose_name=_("target"), max_length=4000, validators=[validate_target]
+    )
     desktop_target = models.CharField(
         verbose_name=_("desktop target"),
         max_length=4000,
         blank=True,
+        validators=[validate_target],
         help_text=_(
             "Optional. Used instead of the target when the link is opened on a "
             "desktop computer."

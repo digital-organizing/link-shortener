@@ -2,9 +2,10 @@
 
 import logging
 
-import requests
 from bs4 import BeautifulSoup
 from django.conf import settings
+
+from shortener.fetch import FetchError, fetch_page
 
 logger = logging.getLogger(__name__)
 
@@ -57,22 +58,21 @@ def fetch_url_params(url, timeout=None):
         timeout = getattr(settings, "LINK_METADATA_TIMEOUT", 10)
 
     try:
-        response = requests.get(
+        page, charset = fetch_page(
             url,
             timeout=timeout,
             headers={"User-Agent": "link-shortener/1.0 (+metadata scraper)"},
         )
-        response.raise_for_status()
-    except requests.RequestException:
+    except FetchError:
         logger.warning("Could not fetch metadata for %s", url, exc_info=True)
         return {}
 
-    return parse_metadata(response.text)
+    return parse_metadata(page, charset)
 
 
-def parse_metadata(html):
+def parse_metadata(html, charset=None):
     """Extract the Link metadata fields from an HTML document."""
-    soup = BeautifulSoup(html, "html.parser")
+    soup = BeautifulSoup(html, "html.parser", from_encoding=charset)
     head = soup.head or soup
 
     result = {}
